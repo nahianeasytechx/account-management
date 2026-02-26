@@ -22,9 +22,11 @@ const TransactionForm = ({ accountId }) => {
   const [alertData, setAlertData] = useState({
     title: '',
     message: '',
-    type: 'error', // 'error', 'success', 'warning'
+    type: 'error',
     icon: null,
-    fields: [], // Fields that need attention
+    fields: [],
+    submittedType: null,
+    submittedAmount: null,
   });
 
   const getCurrencySymbol = () => {
@@ -37,7 +39,7 @@ const TransactionForm = ({ accountId }) => {
 
   const currencySymbol = getCurrencySymbol();
 
-  const showAlertModal = (title, message, type = 'error', fields = []) => {
+  const showAlertModal = (title, message, type = 'error', fields = [], submittedType = null, submittedAmount = null) => {
     const icons = {
       error: <AlertCircle className="text-red-600" size={28} />,
       success: <CheckCircle className="text-green-600" size={28} />,
@@ -50,6 +52,8 @@ const TransactionForm = ({ accountId }) => {
       type,
       icon: icons[type],
       fields,
+      submittedType,
+      submittedAmount,
     });
     setShowAlert(true);
   };
@@ -75,51 +79,33 @@ const TransactionForm = ({ accountId }) => {
     }
 
     if (errors.length > 0) {
-      showAlertModal(
-        'Validation Error',
-        errors.join('\n'),
-        'error',
-        fields
-      );
+      showAlertModal('Validation Error', errors.join('\n'), 'error', fields);
       return;
     }
 
     setUploading(true);
-// Add this helper function at the top
-const round2 = (num) => Math.round((parseFloat(num) + Number.EPSILON) * 100) / 100;
 
-// Inside handleSubmit, before sending
-const transactionData = {
-  amount: round2(formData.amount),  // <-- round here
-  type: formData.type,
-  date: formData.date,
-  description: formData.description.trim(),
-  files: files
-};
+    const round2 = (num) => Math.round((parseFloat(num) + Number.EPSILON) * 100) / 100;
 
-// Add source/paidTo based on type
-if (formData.type === 'in') {
-  transactionData.source = formData.source.trim();
-} else {
-  transactionData.paidTo = formData.paidTo.trim();
-}
+    // Capture these BEFORE resetting the form
+    const submittedType = formData.type;
+    const submittedAmount = round2(formData.amount);
+
+    const transactionData = {
+      amount: submittedAmount,
+      type: submittedType,
+      date: formData.date,
+      description: formData.description.trim(),
+      files: files,
+    };
+
+    if (submittedType === 'in') {
+      transactionData.source = formData.source.trim();
+    } else {
+      transactionData.paidTo = formData.paidTo.trim();
+    }
 
     try {
-      const transactionData = {
-        amount: parseFloat(formData.amount),
-        type: formData.type,
-        date: formData.date,
-        description: formData.description.trim(),
-        files: files
-      };
-
-      // Add source/paidTo based on type
-      if (formData.type === 'in') {
-        transactionData.source = formData.source.trim();
-      } else {
-        transactionData.paidTo = formData.paidTo.trim();
-      }
-
       await addTransaction(accountId, transactionData);
 
       // Reset form
@@ -133,11 +119,14 @@ if (formData.type === 'in') {
       });
       setFiles([]);
 
-      // Show success message
+      // Show success — pass captured values, NOT formData
       showAlertModal(
         'Transaction Added!',
-        `Successfully added ${currencySymbol}${transactionData.amount} ${transactionData.type === 'in' ? 'cash in' : 'cash out'} transaction.`,
-        'success'
+        `Successfully added ${currencySymbol}${submittedAmount} ${submittedType === 'in' ? 'cash in' : 'cash out'} transaction.`,
+        'success',
+        [],
+        submittedType,
+        submittedAmount
       );
 
     } catch (error) {
@@ -185,8 +174,7 @@ if (formData.type === 'in') {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
           {/* Amount */}
           <div className={alertData.fields.includes('amount') ? 'animate-pulse' : ''}>
-            <label className=" text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
-           
+            <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
               Amount ({currencySymbol})
             </label>
             <div className="relative">
@@ -224,7 +212,7 @@ if (formData.type === 'in') {
                 })}
                 className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all ${
                   formData.type === 'in' 
-                    ? 'bg-linear-to-r from-green-500 to-green-600  text-white shadow-sm ring-1 ring-green-200' 
+                    ? 'bg-linear-to-r from-green-500 to-green-600 text-white shadow-sm ring-1 ring-green-200' 
                     : 'text-gray-600 hover:text-green-600'
                 }`}
               >
@@ -239,7 +227,7 @@ if (formData.type === 'in') {
                 })}
                 className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all ${
                   formData.type === 'out' 
-                    ? 'bg-linear-to-r from-red-500 to-red-600 text-white  shadow-sm ring-1 ring-red-200' 
+                    ? 'bg-linear-to-r from-red-500 to-red-600 text-white shadow-sm ring-1 ring-red-200' 
                     : 'text-gray-600 hover:text-red-600'
                 }`}
               >
@@ -250,7 +238,7 @@ if (formData.type === 'in') {
 
           {/* Date */}
           <div>
-            <label className=" text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+            <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
               <Calendar size={16} className="text-gray-500" />
               Date
             </label>
@@ -267,7 +255,7 @@ if (formData.type === 'in') {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           {formData.type === 'in' ? (
             <div className={alertData.fields.includes('source') ? 'animate-pulse' : ''}>
-              <label className=" text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+              <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
                 <User size={16} className="text-gray-500" />
                 Source (Where did the cash come from?)
               </label>
@@ -291,7 +279,7 @@ if (formData.type === 'in') {
             </div>
           ) : (
             <div className={alertData.fields.includes('paidTo') ? 'animate-pulse' : ''}>
-              <label className=" text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+              <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
                 <User size={16} className="text-gray-500" />
                 Paid To (Where was the cash paid to?)
               </label>
@@ -318,7 +306,7 @@ if (formData.type === 'in') {
 
         {/* Description */}
         <div className="mb-4 md:mb-8">
-          <label className=" text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+          <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
             <FileText size={16} className="text-gray-500" />
             Description (Optional)
           </label>
@@ -335,7 +323,7 @@ if (formData.type === 'in') {
         <button
           onClick={handleSubmit}
           disabled={uploading}
-          className={` px-6 py-2  rounded-lg font-semibold  transition-all transform hover:scale-[1.02] active:scale-[0.98] ${
+          className={`px-6 py-2 rounded-lg font-semibold transition-all transform hover:scale-[1.02] active:scale-[0.98] ${
             uploading 
               ? 'bg-blue-400 cursor-not-allowed' 
               : 'bg-linear-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white shadow-lg hover:shadow-xl'
@@ -350,7 +338,6 @@ if (formData.type === 'in') {
             'Add Transaction'
           )}
         </button>
-
       </div>
 
       {/* Alert Modal */}
@@ -364,15 +351,35 @@ if (formData.type === 'in') {
           
           {/* Modal */}
           <div className="relative z-10 w-full max-w-md animate-scale-in">
-            <div className={`bg-white rounded-2xl shadow-2xl overflow-hidden transform transition-all`}>
+            <div className="bg-white rounded-2xl shadow-2xl overflow-hidden transform transition-all">
               {/* Header */}
-              <div className={`p-6 ${alertData.type === 'error' ? 'bg-red-50' : alertData.type === 'success' ? 'bg-green-50' : 'bg-yellow-50'}`}>
+              <div className={`p-6 ${
+                alertData.type === 'error' ? 'bg-red-50' 
+                : alertData.type === 'success' 
+                  ? alertData.submittedType === 'out' ? 'bg-red-50' : 'bg-green-50'
+                : 'bg-yellow-50'
+              }`}>
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-3">
-                    <div className={`p-3 rounded-full ${alertData.type === 'error' ? 'bg-red-100' : alertData.type === 'success' ? 'bg-green-100' : 'bg-yellow-100'}`}>
-                      {alertData.icon}
+                    <div className={`p-3 rounded-full ${
+                      alertData.type === 'error' ? 'bg-red-100'
+                      : alertData.type === 'success'
+                        ? alertData.submittedType === 'out' ? 'bg-red-100' : 'bg-green-100'
+                      : 'bg-yellow-100'
+                    }`}>
+                      {alertData.type === 'success'
+                        ? alertData.submittedType === 'out'
+                          ? <CheckCircle className="text-red-600" size={28} />
+                          : <CheckCircle className="text-green-600" size={28} />
+                        : alertData.icon
+                      }
                     </div>
-                    <h3 className={`text-xl font-bold ${alertData.type === 'error' ? 'text-red-700' : alertData.type === 'success' ? 'text-green-700' : 'text-yellow-700'}`}>
+                    <h3 className={`text-xl font-bold ${
+                      alertData.type === 'error' ? 'text-red-700'
+                      : alertData.type === 'success'
+                        ? alertData.submittedType === 'out' ? 'text-red-700' : 'text-green-700'
+                      : 'text-yellow-700'
+                    }`}>
                       {alertData.title}
                     </h3>
                   </div>
@@ -392,15 +399,19 @@ if (formData.type === 'in') {
                     <p className="text-gray-700 text-lg">{alertData.message}</p>
                     
                     {alertData.type === 'success' && (
-                      <div className="mt-4 p-4 bg-linear-to-r from-green-50 to-emerald-50 rounded-xl border border-green-200 w-full">
+                      <div className={`mt-4 p-4 rounded-xl border w-full ${
+                        alertData.submittedType === 'out'
+                          ? 'bg-linear-to-r from-red-50 to-rose-50 border-red-200'
+                          : 'bg-linear-to-r from-green-50 to-emerald-50 border-green-200'
+                      }`}>
                         <div className="flex items-center justify-center gap-3">
-                          <div className="p-2 bg-green-100 rounded-lg">
-                            <CheckCircle className="text-green-600" size={24} />
+                          <div className={`p-2 rounded-lg ${alertData.submittedType === 'out' ? 'bg-red-100' : 'bg-green-100'}`}>
+                            <CheckCircle className={alertData.submittedType === 'out' ? 'text-red-600' : 'text-green-600'} size={24} />
                           </div>
                           <div className="text-left">
-                            <p className="font-medium text-green-800">Transaction Summary</p>
-                            <p className="text-sm text-green-600">
-                              {currencySymbol}{formData.amount} • {formData.type === 'in' ? 'Cash In' : 'Cash Out'}
+                            <p className={`font-medium ${alertData.submittedType === 'out' ? 'text-red-800' : 'text-green-800'}`}>Transaction Summary</p>
+                            <p className={`text-sm ${alertData.submittedType === 'out' ? 'text-red-600' : 'text-green-600'}`}>
+                              {currencySymbol}{alertData.submittedAmount} • {alertData.submittedType === 'in' ? 'Cash In' : 'Cash Out'}
                             </p>
                           </div>
                         </div>
@@ -415,7 +426,6 @@ if (formData.type === 'in') {
                     <button
                       onClick={() => {
                         setShowAlert(false);
-                        // Focus on first error field
                         const firstField = alertData.fields[0];
                         document.querySelector(`[name="${firstField}"]`)?.focus();
                       }}
@@ -427,19 +437,21 @@ if (formData.type === 'in') {
                     <button
                       onClick={() => {
                         setShowAlert(false);
-                        // Reset form if needed
-                        if (!uploading) {
-                          setFormData({
-                            amount: '',
-                            type: 'in',
-                            date: new Date().toISOString().split('T')[0],
-                            source: '',
-                            paidTo: '',
-                            description: '',
-                          });
-                        }
+                        // Use submittedType so form stays on the same type that was just submitted
+                        setFormData({
+                          amount: '',
+                          type: alertData.submittedType || 'in',
+                          date: new Date().toISOString().split('T')[0],
+                          source: '',
+                          paidTo: '',
+                          description: '',
+                        });
                       }}
-                      className="flex-1 py-3 bg-linear-to-r from-green-600 to-green-700 text-white rounded-lg font-medium hover:from-green-700 hover:to-green-800 transition-all"
+                      className={`flex-1 py-3 text-white rounded-lg font-medium transition-all ${
+                        alertData.submittedType === 'out'
+                          ? 'bg-linear-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800'
+                          : 'bg-linear-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800'
+                      }`}
                     >
                       Add Another
                     </button>
