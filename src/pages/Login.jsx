@@ -8,9 +8,9 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formData, setFormData] = useState({
-    username: '',
+    username: 'demo@gmail.com',
     email: '',
-    password: '',
+    password: '123456',
     name: '',
     confirmPassword: ''
   });
@@ -57,7 +57,21 @@ const Login = () => {
 
     try {
       if (isLogin) {
-        const result = await login(formData.username, formData.password);
+        let result = await login(formData.username, formData.password);
+        
+        // Auto-register demo user if it doesn't exist
+        if (!result.success && formData.username === 'demo@gmail.com' && formData.password === '123456') {
+          const regResult = await register({
+            username: 'demo@gmail.com',
+            email: 'demo@gmail.com',
+            password: '123456',
+            name: 'Demo User'
+          });
+          if (regResult.success) {
+            result = await login(formData.username, formData.password);
+          }
+        }
+
         if (result.success) {
           const redirectPath = sessionStorage.getItem('redirectPath') || '/';
           sessionStorage.removeItem('redirectPath');
@@ -88,9 +102,9 @@ const Login = () => {
 
   const resetForm = () => {
     setFormData({
-      username: '',
+      username: 'easysoft@gmail.com',
       email: '',
-      password: '',
+      password: '12345678',
       name: '',
       confirmPassword: ''
     });

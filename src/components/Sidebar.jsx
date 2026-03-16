@@ -260,7 +260,7 @@ const Sidebar = ({ isOpen, onClose, currentView, setCurrentView }) => {
                   {/* Expand button as separate overlay */}
                   <button 
                     onClick={(e) => toggleAccountExpand(e, account.id)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 opacity-0 group-hover:opacity-100 hover:bg-gray-600 rounded text-gray-400 transition-opacity"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-600 rounded text-gray-400"
                     title="Show options"
                   >
                     {expandedAccount === account.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
