@@ -1,6 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { useTransactions } from '../context/TransactionContext';
-import { AlertCircle, CheckCircle, X, Info, DollarSign, Calendar, User, FileText } from 'lucide-react';
+import { AlertCircle, CheckCircle, X, Info, DollarSign, Calendar, User, FileText, ArrowDownRight, ArrowUpRight } from 'lucide-react';
+
+const round2 = (num) => Math.round((parseFloat(num) + Number.EPSILON) * 100) / 100;
 
 const TransactionForm = ({ accountId }) => {
   const { addTransaction, getAccountById } = useTransactions();
@@ -25,6 +27,7 @@ const TransactionForm = ({ accountId }) => {
     type: 'error', // 'error', 'success', 'warning'
     icon: null,
     fields: [], // Fields that need attention
+    transaction: null, // { amount, type, source, paidTo }
   });
 
   const getCurrencySymbol = () => {
@@ -36,11 +39,17 @@ const TransactionForm = ({ accountId }) => {
   };
 
   const currencySymbol = getCurrencySymbol();
+  const isAlertCashOut = alertData.type === 'success' && alertData.transaction?.type === 'out';
 
-  const showAlertModal = (title, message, type = 'error', fields = []) => {
+  const showAlertModal = (title, message, type = 'error', fields = [], transaction = null) => {
+    const isCashOut = type === 'success' && transaction?.type === 'out';
     const icons = {
       error: <AlertCircle className="text-red-600" size={28} />,
-      success: <CheckCircle className="text-green-600" size={28} />,
+      success: isCashOut ? (
+        <ArrowDownRight className="text-red-600" size={28} />
+      ) : (
+        <CheckCircle className="text-green-600" size={28} />
+      ),
       warning: <Info className="text-yellow-600" size={28} />,
     };
 
@@ -50,6 +59,7 @@ const TransactionForm = ({ accountId }) => {
       type,
       icon: icons[type],
       fields,
+      transaction,
     });
     setShowAlert(true);
   };
@@ -85,32 +95,15 @@ const TransactionForm = ({ accountId }) => {
     }
 
     setUploading(true);
-// Add this helper function at the top
-const round2 = (num) => Math.round((parseFloat(num) + Number.EPSILON) * 100) / 100;
-
-// Inside handleSubmit, before sending
-const transactionData = {
-  amount: round2(formData.amount),  // <-- round here
-  type: formData.type,
-  date: formData.date,
-  description: formData.description.trim(),
-  files: files
-};
-
-// Add source/paidTo based on type
-if (formData.type === 'in') {
-  transactionData.source = formData.source.trim();
-} else {
-  transactionData.paidTo = formData.paidTo.trim();
-}
 
     try {
+      const numericAmount = round2(formData.amount);
       const transactionData = {
-        amount: parseFloat(formData.amount),
+        amount: numericAmount,
         type: formData.type,
         date: formData.date,
         description: formData.description.trim(),
-        files: files
+        files: files,
       };
 
       // Add source/paidTo based on type
@@ -121,6 +114,14 @@ if (formData.type === 'in') {
       }
 
       await addTransaction(accountId, transactionData);
+
+      // Save submitted details for the modal before resetting form
+      const submittedTransaction = {
+        amount: numericAmount,
+        type: formData.type,
+        source: formData.source.trim(),
+        paidTo: formData.paidTo.trim(),
+      };
 
       // Reset form
       setFormData({
@@ -133,11 +134,13 @@ if (formData.type === 'in') {
       });
       setFiles([]);
 
-      // Show success message
+      // Show success message with transaction details
       showAlertModal(
         'Transaction Added!',
-        `Successfully added ${currencySymbol}${transactionData.amount} ${transactionData.type === 'in' ? 'cash in' : 'cash out'} transaction.`,
-        'success'
+        `Successfully added ${currencySymbol}${submittedTransaction.amount.toFixed(2)} ${submittedTransaction.type === 'in' ? 'cash in' : 'cash out'} transaction.`,
+        'success',
+        [],
+        submittedTransaction
       );
 
     } catch (error) {
@@ -366,13 +369,33 @@ if (formData.type === 'in') {
           <div className="relative z-10 w-full max-w-md animate-scale-in">
             <div className={`bg-white rounded-2xl shadow-2xl overflow-hidden transform transition-all`}>
               {/* Header */}
-              <div className={`p-6 ${alertData.type === 'error' ? 'bg-red-50' : alertData.type === 'success' ? 'bg-green-50' : 'bg-yellow-50'}`}>
+              <div className={`p-6 ${
+                alertData.type === 'error' 
+                  ? 'bg-red-50' 
+                  : isAlertCashOut 
+                    ? 'bg-red-50' 
+                    : alertData.type === 'success' 
+                      ? 'bg-green-50' 
+                      : 'bg-yellow-50'
+              }`}>
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-3">
-                    <div className={`p-3 rounded-full ${alertData.type === 'error' ? 'bg-red-100' : alertData.type === 'success' ? 'bg-green-100' : 'bg-yellow-100'}`}>
+                    <div className={`p-3 rounded-full ${
+                      alertData.type === 'error' || isAlertCashOut 
+                        ? 'bg-red-100' 
+                        : alertData.type === 'success' 
+                          ? 'bg-green-100' 
+                          : 'bg-yellow-100'
+                    }`}>
                       {alertData.icon}
                     </div>
-                    <h3 className={`text-xl font-bold ${alertData.type === 'error' ? 'text-red-700' : alertData.type === 'success' ? 'text-green-700' : 'text-yellow-700'}`}>
+                    <h3 className={`text-xl font-bold ${
+                      alertData.type === 'error' || isAlertCashOut 
+                        ? 'text-red-700' 
+                        : alertData.type === 'success' 
+                          ? 'text-green-700' 
+                          : 'text-yellow-700'
+                    }`}>
                       {alertData.title}
                     </h3>
                   </div>
@@ -391,17 +414,37 @@ if (formData.type === 'in') {
                   <div className="flex flex-col items-center gap-3">
                     <p className="text-gray-700 text-lg">{alertData.message}</p>
                     
-                    {alertData.type === 'success' && (
-                      <div className="mt-4 p-4 bg-linear-to-r from-green-50 to-emerald-50 rounded-xl border border-green-200 w-full">
+                    {alertData.type === 'success' && alertData.transaction && (
+                      <div className={`mt-4 p-4 rounded-xl border w-full ${
+                        isAlertCashOut
+                          ? 'bg-linear-to-r from-red-50 to-rose-50 border-red-200'
+                          : 'bg-linear-to-r from-green-50 to-emerald-50 border-green-200'
+                      }`}>
                         <div className="flex items-center justify-center gap-3">
-                          <div className="p-2 bg-green-100 rounded-lg">
-                            <CheckCircle className="text-green-600" size={24} />
+                          <div className={`p-2 rounded-lg ${isAlertCashOut ? 'bg-red-100' : 'bg-green-100'}`}>
+                            {isAlertCashOut ? (
+                              <ArrowDownRight className="text-red-600" size={24} />
+                            ) : (
+                              <ArrowUpRight className="text-green-600" size={24} />
+                            )}
                           </div>
                           <div className="text-left">
-                            <p className="font-medium text-green-800">Transaction Summary</p>
-                            <p className="text-sm text-green-600">
-                              {currencySymbol}{formData.amount} • {formData.type === 'in' ? 'Cash In' : 'Cash Out'}
+                            <p className={`font-medium ${isAlertCashOut ? 'text-red-800' : 'text-green-800'}`}>
+                              Transaction Summary
                             </p>
+                            <p className={`text-sm font-semibold ${isAlertCashOut ? 'text-red-600' : 'text-green-600'}`}>
+                              {currencySymbol}{Number(alertData.transaction.amount).toFixed(2)} • {isAlertCashOut ? 'Cash Out' : 'Cash In'}
+                            </p>
+                            {isAlertCashOut && alertData.transaction.paidTo && (
+                              <p className="text-xs text-gray-500 mt-0.5">
+                                Paid to: <span className="font-medium text-gray-700">{alertData.transaction.paidTo}</span>
+                              </p>
+                            )}
+                            {!isAlertCashOut && alertData.transaction.source && (
+                              <p className="text-xs text-gray-500 mt-0.5">
+                                Source: <span className="font-medium text-gray-700">{alertData.transaction.source}</span>
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -431,7 +474,7 @@ if (formData.type === 'in') {
                         if (!uploading) {
                           setFormData({
                             amount: '',
-                            type: 'in',
+                            type: alertData.transaction?.type || 'in',
                             date: new Date().toISOString().split('T')[0],
                             source: '',
                             paidTo: '',
@@ -439,7 +482,11 @@ if (formData.type === 'in') {
                           });
                         }
                       }}
-                      className="flex-1 py-3 bg-linear-to-r from-green-600 to-green-700 text-white rounded-lg font-medium hover:from-green-700 hover:to-green-800 transition-all"
+                      className={`flex-1 py-3 text-white rounded-lg font-medium transition-all ${
+                        isAlertCashOut
+                          ? 'bg-linear-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800'
+                          : 'bg-linear-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800'
+                      }`}
                     >
                       Add Another
                     </button>

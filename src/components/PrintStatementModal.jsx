@@ -113,6 +113,72 @@ const PrintStatementModal = ({
     });
   };
 
+  // Split transactions so the last 2 rows stay grouped with Totals Row to prevent orphaned total rows on page break
+  const { mainTransactions, endingTransactions } = useMemo(() => {
+    const keepCount = Math.min(2, filteredTransactions.length);
+    return {
+      mainTransactions: filteredTransactions.slice(0, filteredTransactions.length - keepCount),
+      endingTransactions: filteredTransactions.slice(filteredTransactions.length - keepCount),
+    };
+  }, [filteredTransactions]);
+
+  // Render a single transaction row
+  const renderTransactionRow = (transaction, index) => (
+    <tr
+      key={transaction.id || index}
+      className={`border-b border-gray-200 ${index % 2 === 0 ? "bg-white" : "bg-gray-50"} hover:bg-blue-50 transition-colors`}
+    >
+      <td className="px-2 py-2 text-gray-700 whitespace-nowrap font-mono text-xs cell-date">
+        {formatDate(transaction.date)}
+      </td>
+      <td className="px-2 py-2 text-gray-900 font-medium text-xs break-words cell-text">
+        {transaction.type === "in"
+          ? transaction.source || "N/A"
+          : transaction.paidTo || "N/A"}
+      </td>
+      <td className="px-2 py-2 text-gray-600 text-xs break-words cell-text">
+        {transaction.description || "-"}
+      </td>
+      {accountId === "all" && (
+        <td className="px-2 py-2 text-gray-700 text-xs break-words cell-text">
+          {transaction.accountName || "N/A"}
+        </td>
+      )}
+      {statementType !== "out" && (
+        <td className={`px-2 py-2 text-right font-mono whitespace-nowrap cell-number overflow-hidden ${getTableAmountClass(transaction.amount)}`}>
+          {transaction.type === "in" ? (
+            <span className="text-green-700 font-semibold block truncate text-right">
+              {parseFloat(
+                transaction.amount,
+              ).toLocaleString("en-BD", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          ) : (
+            <span className="text-gray-300">-</span>
+          )}
+        </td>
+      )}
+      {statementType !== "in" && (
+        <td className={`px-2 py-2 text-right font-mono whitespace-nowrap cell-number overflow-hidden ${getTableAmountClass(transaction.amount)}`}>
+          {transaction.type === "out" ? (
+            <span className="text-red-700 font-semibold block truncate text-right">
+              {parseFloat(
+                transaction.amount,
+              ).toLocaleString("en-BD", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          ) : (
+            <span className="text-gray-300">-</span>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+
   // Get statement title
   const getStatementTitle = () => {
     let title = "Transaction Statement";
@@ -158,6 +224,31 @@ const PrintStatementModal = ({
       }
     }
     return "All Time";
+  };
+
+  // Helper for responsive font sizes based on amount length
+  const getSummaryAmountClass = (num) => {
+    const len = Math.round(Math.abs(num || 0)).toString().length;
+    if (len >= 13) return "text-[10.5px] sm:text-[11.5px]"; // 13+ digits (trillions+)
+    if (len >= 10) return "text-xs sm:text-[13px]"; // 10-12 digits (billions)
+    if (len >= 8) return "text-sm sm:text-base"; // 8-9 digits (crores)
+    return "text-base sm:text-lg"; // normal amounts
+  };
+
+  const getTableAmountClass = (num) => {
+    const len = Math.round(Math.abs(num || 0)).toString().length;
+    if (len >= 13) return "text-[10px] sm:text-[10.5px] tracking-tight";
+    if (len >= 10) return "text-[10.5px] sm:text-[11px] tracking-tight";
+    if (len >= 8) return "text-xs tracking-tight";
+    return "text-xs sm:text-sm";
+  };
+
+  const getTotalAmountClass = (num) => {
+    const len = Math.round(Math.abs(num || 0)).toString().length;
+    if (len >= 13) return "text-[9.5px] sm:text-[10px] tracking-tight";
+    if (len >= 10) return "text-[10.5px] sm:text-[11px] tracking-tight";
+    if (len >= 8) return "text-xs tracking-tight";
+    return "text-xs sm:text-sm";
   };
 
   // Generate PDF
@@ -335,8 +426,7 @@ const PrintStatementModal = ({
 
   // Print statement
 
-  // Print statement - simplest solution
-  // Print statement - with Tailwind CSS support
+  // Print statement - robust multi-page implementation
   const handlePrint = () => {
     const printContent = printRef.current.cloneNode(true);
 
@@ -346,45 +436,186 @@ const PrintStatementModal = ({
       .map((tag) => tag.outerHTML)
       .join("");
 
-    // 🔥 OPEN IN NEW TAB (no window features)
     const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      alert("Please allow popups for this site to print statements.");
+      return;
+    }
 
     printWindow.document.write(`
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Print Statement</title>
+        <title>Print Statement - ${getStatementTitle()}</title>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         ${styles}
         <style>
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+
+          *, *::before, *::after {
+            box-sizing: border-box !important;
+          }
+
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            width: 100% !important;
+            overflow: visible !important;
+          }
+
+          .print-content {
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            position: static !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+          }
+
+          table {
+            width: 100% !important;
+            max-width: 100% !important;
+            table-layout: fixed !important;
+            border-collapse: collapse !important;
+            page-break-inside: auto !important;
+          }
+
+          thead {
+            display: table-header-group !important;
+          }
+
+          tbody {
+            page-break-inside: auto !important;
+          }
+
+          tbody.keep-with-totals {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          tbody.keep-with-totals tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          tr {
+            page-break-inside: avoid !important;
+            page-break-after: auto !important;
+          }
+
+          .totals-row,
+          .totals-row td {
+            page-break-before: avoid !important;
+            break-before: avoid !important;
+            background-color: black !important;
+            color: white !important;
+            font-weight: bold !important;
+          }
+
+          .table-wrapper {
+            border: none !important;
+            overflow: visible !important;
+          }
+
+          .cell-number,
+          .cell-date {
+            white-space: nowrap !important;
+            word-break: normal !important;
+          }
+
+          .cell-number {
+            overflow: hidden !important;
+          }
+
+          .cell-text {
+            word-break: break-word !important;
+            overflow-wrap: break-word !important;
+          }
+
+          .summary-card {
+            min-width: 0 !important;
+            overflow: hidden !important;
+            box-sizing: border-box !important;
+            padding: 6px 8px !important;
+          }
+
+          .summary-amount-container {
+            min-width: 0 !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+          }
+
+          .summary-amount {
+            display: block !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+          }
+
+          .total-amount-cell {
+            display: block !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            text-align: right !important;
+          }
+
+          .statement-header-box {
+            margin-bottom: 12px !important;
+            padding-bottom: 10px !important;
+            page-break-inside: avoid !important;
+          }
+
+          .statement-account-info {
+            padding: 8px 12px !important;
+          }
+
+          .summary-section-box {
+            margin-bottom: 12px !important;
+            padding: 8px 12px !important;
+            page-break-inside: avoid !important;
+          }
+
+          .table-section-heading {
+            margin-bottom: 6px !important;
+            padding-bottom: 4px !important;
+          }
+
+          table th,
+          table td {
+            padding: 4px 6px !important;
+          }
+
+          thead tr th {
+            padding: 6px 6px !important;
+          }
+
+          .footer-notice-box {
+            margin-top: 14px !important;
+            padding-top: 6px !important;
+            page-break-inside: avoid !important;
+          }
+
           @media print {
             body {
-              margin: 0;
-              padding: 20px;
-              font-size: 12px;
-            }
-            @page {
-              margin: 15mm;
-              size: A4;
-            }
-            table {
-              page-break-inside: auto;
-            }
-            tr {
-              page-break-inside: avoid;
-            }
-            thead {
-              display: table-header-group;
-            }
-            tfoot {
-              display: table-footer-group;
+              margin: 0 !important;
+              padding: 0 !important;
             }
           }
         </style>
       </head>
       <body class="bg-white">
-        <div class="print-content p-4">
+        <div class="print-content">
           ${printContent.innerHTML}
         </div>
       </body>
@@ -393,9 +624,10 @@ const PrintStatementModal = ({
 
     printWindow.document.close();
 
-    printWindow.onload = () => {
+    setTimeout(() => {
+      printWindow.focus();
       printWindow.print();
-    };
+    }, 300);
   };
 
   // Early return after all hooks
@@ -550,7 +782,7 @@ const PrintStatementModal = ({
           <div className="flex-1 overflow-y-auto p-4">
             <div className=" print-content" ref={printRef}>
               {/* Professional Bank Statement Header */}
-              <div className="border-b-4 border-gray-900 pb-6 mb-6">
+              <div className="border-b-4 border-gray-900 pb-6 mb-6 statement-header-box">
                 {/* Bank/Company Header */}
                 <div className="flex items-start justify-between mb-6">
                   <div>
@@ -579,7 +811,7 @@ const PrintStatementModal = ({
                 </div>
 
                 {/* Account Information Box */}
-                <div className="bg-gray-50 border border-gray-300 rounded p-4">
+                <div className="bg-gray-50 border border-gray-300 rounded p-4 statement-account-info">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
@@ -622,42 +854,50 @@ const PrintStatementModal = ({
               </div>
 
               {/* Summary Section */}
-              <div className="mb-6 bg-linear-to-r from-gray-50 to-gray-100 border-l-4 border-blue-600 p-5">
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">
+              <div className="mb-6 bg-linear-to-r from-gray-50 to-gray-100 border-l-4 border-blue-600 p-3.5 sm:p-4 summary-section-box">
+                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
                   Account Summary
                 </h4>
-                <div className="grid grid-cols-4 gap-4">
+                <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
                   {(statementType === "all" || statementType === "in") && (
-                    <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                      <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                    <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                      <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                         Total Credits
                       </p>
-                      <p className="text-lg font-bold text-green-700">
-                        ৳
-                        {summary.totalIn.toLocaleString("en-BD", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">
+                      <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                        <p 
+                          className={`font-bold text-green-700 tracking-tight summary-amount truncate ${getSummaryAmountClass(summary.totalIn)}`}
+                          title={`৳${summary.totalIn.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                        >
+                          ৳{summary.totalIn.toLocaleString("en-BD", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </p>
+                      </div>
+                      <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">
                         {summary.inCount} transaction
                         {summary.inCount !== 1 ? "s" : ""}
                       </p>
                     </div>
                   )}
                   {(statementType === "all" || statementType === "out") && (
-                    <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                      <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                    <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                      <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                         Total Debits
                       </p>
-                      <p className="text-lg font-bold text-red-700">
-                        ৳
-                        {summary.totalOut.toLocaleString("en-BD", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">
+                      <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                        <p 
+                          className={`font-bold text-red-700 tracking-tight summary-amount truncate ${getSummaryAmountClass(summary.totalOut)}`}
+                          title={`৳${summary.totalOut.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                        >
+                          ৳{summary.totalOut.toLocaleString("en-BD", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </p>
+                      </div>
+                      <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">
                         {summary.outCount} transaction
                         {summary.outCount !== 1 ? "s" : ""}
                       </p>
@@ -665,54 +905,62 @@ const PrintStatementModal = ({
                   )}
                   {statementType === "all" && (
                     <>
-                      <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                        <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                      <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                        <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                           Net Balance
                         </p>
-                        <p
-                          className={`text-lg font-bold ${summary.netBalance >= 0 ? "text-gray-900" : "text-red-700"}`}
-                        >
-                          ৳
-                          {summary.netBalance.toLocaleString("en-BD", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </p>
-                        <p className="text-xs text-gray-500 mt-1">
+                        <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                          <p
+                            className={`font-bold tracking-tight summary-amount truncate ${getSummaryAmountClass(summary.netBalance)} ${summary.netBalance >= 0 ? "text-gray-900" : "text-red-700"}`}
+                            title={`৳${summary.netBalance.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                          >
+                            ৳{summary.netBalance.toLocaleString("en-BD", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </p>
+                        </div>
+                        <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">
                           {summary.netBalance >= 0 ? "Positive" : "Negative"}
                         </p>
                       </div>
-                      <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                        <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                      <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                        <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                           Total Transactions
                         </p>
-                        <p className="text-lg font-bold text-gray-900">
-                          {summary.totalCount}
-                        </p>
-                        <p className="text-xs text-gray-500 mt-1">All types</p>
+                        <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                          <p className="text-base sm:text-lg font-bold text-gray-900 tracking-tight summary-amount truncate">
+                            {summary.totalCount}
+                          </p>
+                        </div>
+                        <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">All types</p>
                       </div>
                     </>
                   )}
                   {statementType === "in" && (
-                    <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                      <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                    <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                      <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                         Total Transactions
                       </p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {summary.totalCount}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">Credit only</p>
+                      <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                        <p className="text-base sm:text-lg font-bold text-gray-900 tracking-tight summary-amount truncate">
+                          {summary.totalCount}
+                        </p>
+                      </div>
+                      <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">Credit only</p>
                     </div>
                   )}
                   {statementType === "out" && (
-                    <div className="bg-white p-3 rounded border border-gray-200 w-full">
-                      <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">
+                    <div className="bg-white p-2 sm:p-2.5 rounded border border-gray-200 w-full summary-card overflow-hidden min-w-0 flex flex-col justify-between">
+                      <p className="text-[10.5px] sm:text-xs text-gray-500 uppercase tracking-wider mb-1 truncate font-medium">
                         Total Transactions
                       </p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {summary.totalCount}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">Debit only</p>
+                      <div className="summary-amount-container overflow-hidden min-w-0 my-0.5">
+                        <p className="text-base sm:text-lg font-bold text-gray-900 tracking-tight summary-amount truncate">
+                          {summary.totalCount}
+                        </p>
+                      </div>
+                      <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">Debit only</p>
                     </div>
                   )}
                 </div>
@@ -720,125 +968,129 @@ const PrintStatementModal = ({
 
               {/* Transactions Table */}
               <div>
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3 pb-2 border-b-2 border-gray-300">
+                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3 pb-2 border-b-2 border-gray-300 table-section-heading">
                   Transaction Details
                 </h4>
 
                 {filteredTransactions.length > 0 ? (
-                  <div className="border border-gray-300">
-                    <table className="w-full text-sm">
+                  <div className="w-full table-wrapper">
+                    <table className="w-full text-sm table-fixed border-collapse border border-gray-300">
                       <thead>
                         <tr className="bg-gray-800 text-white">
-                          <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider">
+                          <th 
+                            style={{ width: accountId === "all" ? (statementType === "all" ? "11%" : "13%") : (statementType === "all" ? "12%" : "14%") }}
+                            className="px-2 py-2.5 text-left text-xs font-bold uppercase tracking-wider cell-date"
+                          >
                             Date
                           </th>
-                          <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider">
+                          <th 
+                            style={{ 
+                              width: accountId === "all" 
+                                ? (statementType === "all" ? "16%" : "23%") 
+                                : (statementType === "all" ? "19.5%" : "28%") 
+                            }}
+                            className="px-2 py-2.5 text-left text-xs font-bold uppercase tracking-wider cell-text"
+                          >
                             {statementType === "in"
                               ? "Source"
                               : statementType === "out"
                                 ? "Paid To"
                                 : "Particulars"}
                           </th>
-                          <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider">
+                          <th 
+                            style={{ 
+                              width: accountId === "all" 
+                                ? (statementType === "all" ? "16%" : "23%") 
+                                : (statementType === "all" ? "19.5%" : "28%") 
+                            }}
+                            className="px-2 py-2.5 text-left text-xs font-bold uppercase tracking-wider cell-text"
+                          >
                             Description
                           </th>
                           {accountId === "all" && (
-                            <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider">
+                            <th 
+                              style={{ width: statementType === "all" ? "11%" : "13%" }}
+                              className="px-2 py-2.5 text-left text-xs font-bold uppercase tracking-wider cell-text"
+                            >
                               Account
                             </th>
                           )}
                           {statementType !== "out" && (
-                            <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider">
+                            <th 
+                              style={{ 
+                                width: accountId === "all" 
+                                  ? (statementType === "all" ? "23%" : "28%") 
+                                  : (statementType === "all" ? "24.5%" : "30%") 
+                              }}
+                              className="px-2.5 py-2.5 text-right text-xs font-bold uppercase tracking-wider cell-number"
+                            >
                               Credit (৳)
                             </th>
                           )}
                           {statementType !== "in" && (
-                            <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider">
+                            <th 
+                              style={{ 
+                                width: accountId === "all" 
+                                  ? (statementType === "all" ? "23%" : "28%") 
+                                  : (statementType === "all" ? "24.5%" : "30%") 
+                              }}
+                              className="px-2.5 py-2.5 text-right text-xs font-bold uppercase tracking-wider cell-number"
+                            >
                               Debit (৳)
                             </th>
                           )}
                         </tr>
                       </thead>
-                      <tbody>
-                        {filteredTransactions.map((transaction, index) => (
-                          <tr
-                            key={transaction.id}
-                            className={`border-b border-gray-200 ${index % 2 === 0 ? "bg-white" : "bg-gray-50"} hover:bg-blue-50 transition-colors`}
-                          >
-                            <td className="px-3 py-2.5 text-gray-700 whitespace-nowrap font-mono text-xs">
-                              {formatDate(transaction.date)}
-                            </td>
-                            <td className="px-3 py-2.5 text-gray-900 font-medium">
-                              {transaction.type === "in"
-                                ? transaction.source || "N/A"
-                                : transaction.paidTo || "N/A"}
-                            </td>
-                            <td className="px-3 py-2.5 text-gray-600">
-                              {transaction.description || "-"}
-                            </td>
-                            {accountId === "all" && (
-                              <td className="px-3 py-2.5 text-gray-700">
-                                {transaction.accountName || "N/A"}
-                              </td>
-                            )}
-                            {statementType !== "out" && (
-                              <td className="px-3 py-2.5 text-right font-mono">
-                                {transaction.type === "in" ? (
-                                  <span className="text-green-700 font-semibold">
-                                    {parseFloat(
-                                      transaction.amount,
-                                    ).toLocaleString("en-BD", {
-                                      minimumFractionDigits: 2,
-                                      maximumFractionDigits: 2,
-                                    })}
-                                  </span>
-                                ) : (
-                                  <span className="text-gray-300">-</span>
-                                )}
-                              </td>
-                            )}
-                            {statementType !== "in" && (
-                              <td className="px-3 py-2.5 text-right font-mono">
-                                {transaction.type === "out" ? (
-                                  <span className="text-red-700 font-semibold">
-                                    {parseFloat(
-                                      transaction.amount,
-                                    ).toLocaleString("en-BD", {
-                                      minimumFractionDigits: 2,
-                                      maximumFractionDigits: 2,
-                                    })}
-                                  </span>
-                                ) : (
-                                  <span className="text-gray-300">-</span>
-                                )}
-                              </td>
-                            )}
-                          </tr>
-                        ))}
+                      {mainTransactions.length > 0 && (
+                        <tbody>
+                          {mainTransactions.map((transaction, index) =>
+                            renderTransactionRow(transaction, index)
+                          )}
+                        </tbody>
+                      )}
+
+                      {/* Ending group: last transaction rows + Totals Row kept together to prevent orphaned totals on page break */}
+                      <tbody className="keep-with-totals">
+                        {endingTransactions.map((transaction, index) =>
+                          renderTransactionRow(
+                            transaction,
+                            mainTransactions.length + index
+                          )
+                        )}
 
                         {/* Totals Row */}
-                        <tr className="bg-gray-800 text-white font-bold">
-                          <td className="px-3 py-3" colSpan={2}></td>
+                        <tr className="bg-gray-800 text-white font-bold totals-row">
+                          <td className="px-2 py-2.5" colSpan={2}></td>
                           {accountId === "all" && (
-                            <td className="px-3 py-3"></td>
+                            <td className="px-2 py-2.5"></td>
                           )}
-                          <td className="px-3 py-3 text-right text-xs uppercase tracking-wider">
+                          <td className="px-2 py-2.5 text-right text-xs uppercase tracking-wider font-bold">
                             Total:
                           </td>
                           {statementType !== "out" && (
-                            <td className="px-3 py-3 text-right font-mono text-base">
-                              {summary.totalIn.toLocaleString("en-BD", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
+                            <td className={`px-2 py-2.5 text-right font-mono font-bold whitespace-nowrap cell-number overflow-hidden ${getTotalAmountClass(summary.totalIn)}`}>
+                              <span 
+                                className="block truncate text-right total-amount-cell"
+                                title={`৳${summary.totalIn.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                              >
+                                {summary.totalIn.toLocaleString("en-BD", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
                             </td>
                           )}
                           {statementType !== "in" && (
-                            <td className="px-3 py-3 text-right font-mono text-base">
-                              {summary.totalOut.toLocaleString("en-BD", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
+                            <td className={`px-2 py-2.5 text-right font-mono font-bold whitespace-nowrap cell-number overflow-hidden ${getTotalAmountClass(summary.totalOut)}`}>
+                              <span 
+                                className="block truncate text-right total-amount-cell"
+                                title={`৳${summary.totalOut.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                              >
+                                {summary.totalOut.toLocaleString("en-BD", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
                             </td>
                           )}
                         </tr>
@@ -855,7 +1107,7 @@ const PrintStatementModal = ({
               </div>
 
               {/* Footer Notice */}
-              <div className="mt-8 pt-4 border-t border-gray-300">
+              <div className="mt-8 pt-4 border-t border-gray-300 footer-notice-box">
                 <p className="text-xs text-gray-500 text-center">
                   This is a computer-generated statement and does not require a
                   signature.
@@ -898,97 +1150,148 @@ const PrintStatementModal = ({
       {/* Print Styles */}
       <style>{`
         @media print {
-          /* Hide everything except print content */
-          body * {
-            visibility: hidden;
+          @page {
+            margin: 10mm 12mm 12mm 12mm;
+            size: A4 portrait;
           }
-          
-          .print-content,
-          .print-content * {
-            visibility: visible;
-          }
-          
-          .print-content{
-            position: fixed !important;
-            left: 0;
-            top: 0;
-            width: 100%;
-            padding: 20px;
+
+          body {
             background: white !important;
           }
-          
-          /* Force black and white colors */
-          .print-content * {
-            color: black !important;
-            background-color: white !important;
-            border-color: black !important;
+
+          .print-content {
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: white !important;
+            position: static !important;
           }
-          
-          /* Table specific styling for print */
+
+          /* Force clean black and white contrast for print */
           .print-content table {
+            width: 100% !important;
+            table-layout: fixed !important;
             border: 2px solid black !important;
             border-collapse: collapse !important;
-            page-break-inside: auto;
+            page-break-inside: auto !important;
           }
-          
+
+          .print-content table tbody.keep-with-totals {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          .print-content table tbody.keep-with-totals tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          .print-content .totals-row {
+            page-break-before: avoid !important;
+            break-before: avoid !important;
+          }
+
           .print-content table th,
           .print-content table td {
             border: 1px solid black !important;
-            color: black !important;
-            background-color: white !important;
+            padding: 4px 6px !important;
+            word-wrap: break-word !important;
+            overflow-wrap: break-word !important;
+            word-break: break-word !important;
           }
-          
-          .print-content table thead tr {
-            background-color: black !important;
+
+          .print-content .cell-number,
+          .print-content .cell-date {
+            white-space: nowrap !important;
+            word-break: normal !important;
           }
-          
+
+          .print-content .cell-number {
+            overflow: hidden !important;
+          }
+
+          .print-content .total-amount-cell {
+            display: block !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            text-align: right !important;
+          }
+
+          .print-content .summary-card {
+            min-width: 0 !important;
+            overflow: hidden !important;
+            box-sizing: border-box !important;
+            padding: 6px 8px !important;
+          }
+
+          .print-content .summary-amount-container {
+            min-width: 0 !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+          }
+
+          .print-content .summary-amount {
+            display: block !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+          }
+
+          .print-content table thead {
+            display: table-header-group !important;
+          }
+
           .print-content table thead tr th {
             color: white !important;
             background-color: black !important;
             border: 1px solid black !important;
+            padding: 6px 6px !important;
           }
-          
-          .print-content table tbody tr:last-child {
-            background-color: black !important;
+
+          .print-content table tbody tr {
+            page-break-inside: avoid !important;
           }
-          
-          .print-content table tbody tr:last-child td {
+
+          .print-content table tr.totals-row td {
             color: white !important;
             background-color: black !important;
             font-weight: bold !important;
           }
-          
-          /* Override gradient backgrounds */
-          .print-content [class*="bg-gradient"],
-          .print-content [class*="bg-gray"],
-          .print-content [class*="bg-blue"] {
-            background: white !important;
+
+          .print-content .table-wrapper {
+            border: none !important;
+            overflow: visible !important;
           }
-          
-          /* Borders */
-          .print-content [class*="border-blue"],
-          .print-content [class*="border-gray"],
-          .print-content [class*="border-l"] {
-            border-color: black !important;
+
+          .statement-header-box {
+            margin-bottom: 12px !important;
+            padding-bottom: 10px !important;
+            page-break-inside: avoid !important;
           }
-          
-          /* Print-specific page settings */
-          @page {
-            margin: 15mm;
-            size: A4;
+
+          .statement-account-info {
+            padding: 8px 12px !important;
           }
-          
-          .print-content tr {
-            page-break-inside: avoid;
-            page-break-after: auto;
+
+          .summary-section-box {
+            margin-bottom: 12px !important;
+            padding: 8px 12px !important;
+            page-break-inside: avoid !important;
           }
-          
-          .print-content thead {
-            display: table-header-group;
+
+          .table-section-heading {
+            margin-bottom: 6px !important;
+            padding-bottom: 4px !important;
           }
-          
-          .print-content tfoot {
-            display: table-footer-group;
+
+          .footer-notice-box {
+            margin-top: 14px !important;
+            padding-top: 6px !important;
+            page-break-inside: avoid !important;
           }
         }
       `}</style>
